@@ -1,0 +1,25 @@
+# dependencies
+node_modules/
+
+# next.js build output
+.next/
+
+# env files
+.env
+.env.local
+.env*.local
+
+# IDE
+.vscode/
+.idea/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# build artifacts
+*.tsbuildinfo
+next-env.d.ts
+
+# nested project copy (caused 200GB memory leak)
+seedance-tool/

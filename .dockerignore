@@ -1,0 +1,7 @@
+node_modules
+.git
+.next
+.env.local
+README.md
+deploy.sh
+ecosystem.config.js
