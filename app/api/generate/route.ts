@@ -196,7 +196,14 @@ export async function POST(request: NextRequest) {
       .replace(/ 。/g, "。")
       .replace(/\n{3,}/g, "\n\n")         // 压缩多余空行
       .trim();
-    addLog(`收到请求，输入长度: ${userPrompt.length} 字`);
+    // 提取图片引用映射（给视频模型用），从原始提示词中解析
+    const assetMapping: Record<string, string> = {};
+    const refRegex = /(?:@?图片|参考图片)\s*(\d+)\s*[：:]*\s*([^\n,，;；。]+)/g;
+    let refMatch;
+    while ((refMatch = refRegex.exec(userPrompt)) !== null) {
+      assetMapping[refMatch[1]] = refMatch[2].trim();
+    }
+    addLog(`收到请求，输入长度: ${userPrompt.length} 字，图片引用: ${Object.keys(assetMapping).length} 个`);
 
     const apiKey = clientApiKey || process.env.LLM_API_KEY;
     const baseUrl = process.env.LLM_BASE_URL || "https://api.openai.com/v1";
@@ -434,6 +441,7 @@ Generated Output:
       dialogueCharacterCN,
       dialogueLineCN,
       dialogueDeliveryCN,
+      assetMapping,
       validation,
       logs,
       timing: {

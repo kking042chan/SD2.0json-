@@ -15,6 +15,7 @@ interface GenerateResult {
   styleTokenCN: string;
   dialogueCharacter: string;
   dialogueType: string;
+  assetMapping: Record<string, string>;
   dialogueLine: string;
   dialogueDelivery: string;
   dialogueCharacterCN: string;
@@ -65,6 +66,7 @@ function buildSeedanceJSON(
   motionGuidance: string,
   styleToken: string,
   dialogueType: string,
+  assetMapping: Record<string, string>,
   dialogueCharacter: string,
   dialogueLine: string,
   dialogueDelivery: string
@@ -108,7 +110,7 @@ function buildSeedanceJSON(
             },
           ]
         : [],
-      asset_mapping: {},
+      asset_mapping: (assetMapping && Object.keys(assetMapping).length > 0) ? assetMapping : {},
     },
   };
 }
@@ -258,6 +260,7 @@ export default function Home() {
   const [artStyle, setArtStyle] = useState("");
   const [dialogueCharacter, setDialogueCharacter] = useState("");
   const [dialogueType, setDialogueType] = useState("none");
+  const [assetMapping, setAssetMapping] = useState<Record<string, string>>({});
   const [dialogueLine, setDialogueLine] = useState("");
   const [dialogueDelivery, setDialogueDelivery] = useState("");
 
@@ -316,11 +319,12 @@ export default function Home() {
         camera,
         artStyle,
         dialogueType,
+        assetMapping,
         dialogueCharacter,
         dialogueLine,
         dialogueDelivery
       ),
-    [scene, camera, artStyle, dialogueType, dialogueCharacter, dialogueLine, dialogueDelivery]
+    [scene, camera, artStyle, dialogueType, dialogueCharacter, dialogueLine, dialogueDelivery, assetMapping]
   );
 
   const jsonString = useMemo(
@@ -391,6 +395,7 @@ export default function Home() {
     setArtStyle("");
     setDialogueCharacter("");
     setDialogueType("none");
+    setAssetMapping({});
     setDialogueLine("");
     setDialogueDelivery("");
     setSceneCN("");
@@ -414,6 +419,7 @@ export default function Home() {
     setArtStyle(entry.result.styleToken);
     setDialogueCharacter(normalizeNull(entry.result.dialogueCharacter));
     setDialogueType(entry.result.dialogueType || "none");
+    setAssetMapping(entry.result.assetMapping || {});
     setDialogueLine(normalizeNull(entry.result.dialogueLine));
     setDialogueDelivery(normalizeNull(entry.result.dialogueDelivery));
     setSceneCN(entry.result.mainPromptCN || "");
@@ -476,6 +482,7 @@ export default function Home() {
         setArtStyle("");
         setDialogueCharacter("");
         setDialogueType("none");
+    setAssetMapping({});
         setDialogueLine("");
         setDialogueDelivery("");
         setSceneCN("");
