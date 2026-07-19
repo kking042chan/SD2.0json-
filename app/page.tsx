@@ -8,18 +8,30 @@ import { useState, useMemo, useRef, useCallback, useEffect } from "react";
 
 interface GenerateResult {
   mainPrompt: string;
+  mainPromptCN: string;
   motionGuidance: string;
+  motionGuidanceCN: string;
   styleToken: string;
+  styleTokenCN: string;
   dialogueCharacter: string;
+  dialogueType: string;
   dialogueLine: string;
   dialogueDelivery: string;
+  dialogueCharacterCN: string;
+  dialogueLineCN: string;
+  dialogueDeliveryCN: string;
   validation: {
     main_prompt_check: string;
     motion_guidance_check: string;
     style_token_check: string;
     dialogue_check: string;
     overall_rating: string;
-    issues: string[];
+    issues: {
+      field: string;
+      severity: string;
+      description: string;
+      suggestion: string;
+    }[];
   } | null;
   logs: string[];
   timing: {
@@ -52,6 +64,7 @@ function buildSeedanceJSON(
   mainPrompt: string,
   motionGuidance: string,
   styleToken: string,
+  dialogueType: string,
   dialogueCharacter: string,
   dialogueLine: string,
   dialogueDelivery: string
@@ -60,7 +73,8 @@ function buildSeedanceJSON(
   const cleanLine = normalizeNull(dialogueLine);
   const cleanDelivery = normalizeNull(dialogueDelivery);
 
-  const hasDialogue = !!cleanCharacter || !!cleanLine || !!cleanDelivery;
+  // 只有 spoken（实际说话）才触发唇形同步，internal（内心独白）不放入 dialogue
+  const hasDialogue = dialogueType === "spoken" && (!!cleanCharacter || !!cleanLine || !!cleanDelivery);
 
   return {
     pipeline: "seedance2.0",
@@ -116,6 +130,113 @@ function CheckBadge({ rating }: { rating: string }) {
   );
 }
 
+// 按字段筛选校验问题
+function getFieldIssues(
+  validation: GenerateResult["validation"],
+  field: string
+) {
+  if (!validation?.issues) return [];
+  return validation.issues.filter((i) => i.field === field);
+}
+/** 获取字段校验摘要，用于标签头部的徽章 */
+function getFieldIssueSummary(
+  validation: GenerateResult["validation"],
+  field: string
+): { count: number; majorCount: number; label: string; color: string } | null {
+  const issues = getFieldIssues(validation, field);
+  if (issues.length === 0) return null;
+  const majorCount = issues.filter((i) => i.severity === "MAJOR").length;
+  const minorCount = issues.length - majorCount;
+  const parts: string[] = [];
+  if (majorCount > 0) parts.push(`${majorCount}严重`);
+  if (minorCount > 0) parts.push(`${minorCount}提醒`);
+  return {
+    count: issues.length,
+    majorCount,
+    label: parts.join(" "),
+    color: majorCount > 0 ? "red" : "amber",
+  };
+}
+
+
+/** 字段级校验问题，默认折叠，点击展开 */
+function FieldIssues({ issues, fieldName, onFixIssue }: {
+  issues: { severity: string; description: string; suggestion: string }[];
+  fieldName: string;
+  onFixIssue?: (issue: { severity: string; description: string; suggestion: string }, fieldName: string) => void;
+}) {
+  const [expanded, setExpanded] = useState(false);
+  const [copiedIdx, setCopiedIdx] = useState<number | null>(null);
+  const [fixingIdx, setFixingIdx] = useState<number | null>(null);
+  if (!issues || issues.length === 0) return null;
+  const majorCount = issues.filter((i) => i.severity === "MAJOR").length;
+
+  const handleCopySuggestion = async (idx: number, text: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedIdx(idx);
+      setTimeout(() => setCopiedIdx(null), 2000);
+    } catch {
+      // ignore
+    }
+  };
+
+  const handleFixSingle = async (idx: number, issue: { severity: string; description: string; suggestion: string }) => {
+    if (!onFixIssue) return;
+    setFixingIdx(idx);
+    try {
+      await onFixIssue(issue, fieldName);
+    } finally {
+      setFixingIdx(null);
+    }
+  };
+
+  return (
+    <div className="mt-0.5">
+      <button
+        onClick={() => setExpanded(!expanded)}
+        className="flex items-center gap-1 text-[10px] text-amber-600 dark:text-amber-400 hover:text-amber-700 dark:hover:text-amber-300 transition-colors cursor-pointer"
+      >
+        <span className="text-[9px]">{expanded ? "▲ 收起详情" : "▼ 展开详情"}</span>
+        {majorCount > 0 && (
+          <span className="text-red-500 font-medium">({majorCount} 严重)</span>
+        )}
+      </button>
+      {expanded && (
+        <div className="mt-1 flex flex-col gap-1">
+          {issues.map((issue, i) => (
+            <div key={i} className="rounded border border-amber-200 dark:border-amber-800 bg-amber-50 dark:bg-amber-900/20 px-2 py-1">
+              <p className="text-[10px] font-medium text-amber-700 dark:text-amber-400">
+                {issue.severity === "MAJOR" ? "⚠" : "⚡"} {issue.description}
+              </p>
+              <div className="flex items-center justify-between gap-1">
+                <p className="text-[10px] text-green-700 dark:text-green-400">💡 {issue.suggestion}</p>
+                <div className="flex items-center gap-1 shrink-0">
+                  <button
+                    onClick={() => handleCopySuggestion(i, issue.suggestion)}
+                    className="px-1.5 py-0.5 rounded text-[9px] font-medium bg-amber-200 dark:bg-amber-800 text-amber-700 dark:text-amber-300 hover:bg-amber-300 dark:hover:bg-amber-700 transition-colors"
+                  >
+                    {copiedIdx === i ? "已复制" : "复制建议"}
+                  </button>
+                  {onFixIssue && (
+                    <button
+                      onClick={() => handleFixSingle(i, issue)}
+                      disabled={fixingIdx === i}
+                      className="px-1.5 py-0.5 rounded text-[9px] font-medium bg-green-200 dark:bg-green-900/30 text-green-700 dark:text-green-400 hover:bg-green-300 dark:hover:bg-green-800 transition-colors disabled:opacity-50"
+                    >
+                      {fixingIdx === i ? "修复中..." : "修复此项"}
+                    </button>
+                  )}
+                </div>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 // ========================
 // 主组件
 // ========================
@@ -129,17 +250,29 @@ export default function Home() {
   // --- 左侧输入区 ---
   const [inputText, setInputText] = useState("");
 
-  // --- 中间参数微调区 ---
+  // --- 中间参数微调区（英文，用于 JSON 输出）---
   const [scene, setScene] = useState("");
   const [camera, setCamera] = useState("");
   const [artStyle, setArtStyle] = useState("");
   const [dialogueCharacter, setDialogueCharacter] = useState("");
+  const [dialogueType, setDialogueType] = useState("none");
   const [dialogueLine, setDialogueLine] = useState("");
   const [dialogueDelivery, setDialogueDelivery] = useState("");
+
+  // --- 中间参数微调区（中文，用于审阅展示）---
+  const [sceneCN, setSceneCN] = useState("");
+  const [cameraCN, setCameraCN] = useState("");
+  const [artStyleCN, setArtStyleCN] = useState("");
+  const [dialogueCharacterCN, setDialogueCharacterCN] = useState("");
+  const [dialogueLineCN, setDialogueLineCN] = useState("");
+  const [dialogueDeliveryCN, setDialogueDeliveryCN] = useState("");
 
   // --- UI 状态 ---
   const [copied, setCopied] = useState(false);
   const [isGenerating, setIsGenerating] = useState(false);
+  const [isTranslating, setIsTranslating] = useState(false);
+  const [isAutoFixing, setIsAutoFixing] = useState(false);
+  const [fixApplied, setFixApplied] = useState(false);
   const [error, setError] = useState("");
   const abortRef = useRef<AbortController | null>(null);
 
@@ -148,6 +281,7 @@ export default function Home() {
   const [logs, setLogs] = useState<string[]>([]);
   const [timing, setTiming] = useState<GenerateResult["timing"] | null>(null);
   const [showLogs, setShowLogs] = useState(false);
+  const [showValidation, setShowValidation] = useState(true);
 
   // --- 历史记录 ---
   const [history, setHistory] = useState<HistoryEntry[]>([]);
@@ -164,7 +298,7 @@ export default function Home() {
       if (savedHistory) {
         setHistory(JSON.parse(savedHistory));
       }
-    } catch {
+    } catch (err) {
       // ignore
     }
   }, []);
@@ -179,11 +313,12 @@ export default function Home() {
         scene,
         camera,
         artStyle,
+        dialogueType,
         dialogueCharacter,
         dialogueLine,
         dialogueDelivery
       ),
-    [scene, camera, artStyle, dialogueCharacter, dialogueLine, dialogueDelivery]
+    [scene, camera, artStyle, dialogueType, dialogueCharacter, dialogueLine, dialogueDelivery]
   );
 
   const jsonString = useMemo(
@@ -221,7 +356,7 @@ export default function Home() {
         setApiKeyStatus("fail");
         setApiKeyMsg(data.error || "连接失败");
       }
-    } catch {
+    } catch (err) {
       setApiKeyStatus("fail");
       setApiKeyMsg("网络异常，无法连接");
     }
@@ -233,7 +368,7 @@ export default function Home() {
       await navigator.clipboard.writeText(jsonString);
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
-    } catch {
+    } catch (err) {
       const pre = document.getElementById("json-output") as HTMLPreElement;
       if (pre) {
         const range = document.createRange();
@@ -253,8 +388,15 @@ export default function Home() {
     setCamera("");
     setArtStyle("");
     setDialogueCharacter("");
+    setDialogueType("none");
     setDialogueLine("");
     setDialogueDelivery("");
+    setSceneCN("");
+    setCameraCN("");
+    setArtStyleCN("");
+    setDialogueCharacterCN("");
+    setDialogueLineCN("");
+    setDialogueDeliveryCN("");
     setValidation(null);
     setLogs([]);
     setTiming(null);
@@ -269,8 +411,15 @@ export default function Home() {
     setCamera(entry.result.motionGuidance);
     setArtStyle(entry.result.styleToken);
     setDialogueCharacter(normalizeNull(entry.result.dialogueCharacter));
+    setDialogueType(entry.result.dialogueType || "none");
     setDialogueLine(normalizeNull(entry.result.dialogueLine));
     setDialogueDelivery(normalizeNull(entry.result.dialogueDelivery));
+    setSceneCN(entry.result.mainPromptCN || "");
+    setCameraCN(entry.result.motionGuidanceCN || "");
+    setArtStyleCN(entry.result.styleTokenCN || "");
+    setDialogueCharacterCN(normalizeNull(entry.result.dialogueCharacterCN || ""));
+    setDialogueLineCN(normalizeNull(entry.result.dialogueLineCN || ""));
+    setDialogueDeliveryCN(normalizeNull(entry.result.dialogueDeliveryCN || ""));
     setValidation(entry.result.validation);
     setLogs(entry.result.logs);
     setTiming(entry.result.timing);
@@ -317,15 +466,22 @@ export default function Home() {
           const data = await res.json();
           errorMsg = data.error || errorMsg;
           if (data.logs) setLogs(data.logs);
-        } catch {
+        } catch (err) {
           // ignore
         }
         setScene("");
         setCamera("");
         setArtStyle("");
         setDialogueCharacter("");
+        setDialogueType("none");
         setDialogueLine("");
         setDialogueDelivery("");
+        setSceneCN("");
+        setCameraCN("");
+        setArtStyleCN("");
+        setDialogueCharacterCN("");
+        setDialogueLineCN("");
+        setDialogueDeliveryCN("");
         setError(errorMsg);
         setIsGenerating(false);
         return;
@@ -333,13 +489,21 @@ export default function Home() {
 
       const data = (await res.json()) as GenerateResult;
 
-      // 回填表单
+      // 回填英文表单
       if (data.mainPrompt) setScene(data.mainPrompt);
       if (data.motionGuidance) setCamera(data.motionGuidance);
       if (data.styleToken) setArtStyle(data.styleToken);
       if (data.dialogueCharacter) setDialogueCharacter(normalizeNull(data.dialogueCharacter));
       if (data.dialogueLine) setDialogueLine(normalizeNull(data.dialogueLine));
       if (data.dialogueDelivery) setDialogueDelivery(normalizeNull(data.dialogueDelivery));
+
+      // 回填中文表单
+      if (data.mainPromptCN) setSceneCN(data.mainPromptCN);
+      if (data.motionGuidanceCN) setCameraCN(data.motionGuidanceCN);
+      if (data.styleTokenCN) setArtStyleCN(data.styleTokenCN);
+      if (data.dialogueCharacterCN) setDialogueCharacterCN(normalizeNull(data.dialogueCharacterCN));
+      if (data.dialogueLineCN) setDialogueLineCN(normalizeNull(data.dialogueLineCN));
+      if (data.dialogueDeliveryCN) setDialogueDeliveryCN(normalizeNull(data.dialogueDeliveryCN));
 
       // 校验 + 日志 + 耗时
       setValidation(data.validation);
@@ -357,7 +521,7 @@ export default function Home() {
       setHistory(updated);
       try {
         localStorage.setItem("seedance_history", JSON.stringify(updated));
-      } catch {
+      } catch (err) {
         // storage full, ignore
       }
     } catch (err) {
@@ -366,6 +530,178 @@ export default function Home() {
     } finally {
       setIsGenerating(false);
       abortRef.current = null;
+    }
+  };
+
+  /** 批量同步翻译：中文 → 英文 */
+  const handleTranslate = async () => {
+    const hasCN = sceneCN || cameraCN || artStyleCN || dialogueCharacterCN || dialogueLineCN || dialogueDeliveryCN;
+    if (!hasCN) {
+      setError("没有中文内容可翻译，请先生成");
+      return;
+    }
+
+    setIsTranslating(true);
+    setError("");
+
+    try {
+      const res = await fetch("/api/translate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          sceneCN,
+          cameraCN,
+          artStyleCN,
+          dialogueCharacterCN,
+          dialogueLineCN,
+          dialogueDeliveryCN,
+          apiKey: apiKey.trim() || undefined,
+        }),
+      });
+
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        setError(data.error || "翻译失败");
+        return;
+      }
+
+      const data = await res.json();
+
+      // 更新英文字段（只更新非空的翻译结果）
+      if (data.scene) setScene(data.scene);
+      if (data.camera) setCamera(data.camera);
+      if (data.artStyle) setArtStyle(data.artStyle);
+      if (data.dialogueCharacter) setDialogueCharacter(data.dialogueCharacter);
+      if (data.dialogueLine) setDialogueLine(data.dialogueLine);
+      if (data.dialogueDelivery) setDialogueDelivery(data.dialogueDelivery);
+
+      setError("");
+    } catch (err) {
+      setError("翻译网络异常");
+    } finally {
+      setIsTranslating(false);
+    }
+  };
+
+  /** 一键修复：将校验问题发送给 LLM，返回修正后的字段 */
+  const handleAutoFix = async () => {
+    if (!validation?.issues || validation.issues.length === 0) {
+      setError("没有需要修复的问题");
+      return;
+    }
+
+    setIsAutoFixing(true);
+    setError("");
+    setFixApplied(false);
+
+    try {
+      const res = await fetch("/api/autofix", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          originalInput: inputText,
+          scene, sceneCN,
+          camera, cameraCN,
+          artStyle, artStyleCN,
+          dialogueType, dialogueCharacter, dialogueLine, dialogueDelivery,
+          dialogueCharacterCN, dialogueLineCN, dialogueDeliveryCN,
+          issues: validation.issues,
+          apiKey: apiKey.trim() || undefined,
+        }),
+      });
+
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        setError(data.error || `修复失败 (HTTP ${res.status})`);
+        return;
+      }
+
+      const { fixes } = await res.json();
+
+      // 只更新有非空修复值的字段
+      if (fixes.scene) setScene(fixes.scene);
+      if (fixes.sceneCN) setSceneCN(fixes.sceneCN);
+      if (fixes.camera) setCamera(fixes.camera);
+      if (fixes.cameraCN) setCameraCN(fixes.cameraCN);
+      if (fixes.artStyle) setArtStyle(fixes.artStyle);
+      if (fixes.artStyleCN) setArtStyleCN(fixes.artStyleCN);
+      if (fixes.dialogueType) setDialogueType(fixes.dialogueType);
+      if (fixes.dialogueCharacter) setDialogueCharacter(fixes.dialogueCharacter);
+      if (fixes.dialogueLine) setDialogueLine(fixes.dialogueLine);
+      if (fixes.dialogueDelivery) setDialogueDelivery(fixes.dialogueDelivery);
+      if (fixes.dialogueCharacterCN) setDialogueCharacterCN(fixes.dialogueCharacterCN);
+      if (fixes.dialogueLineCN) setDialogueLineCN(fixes.dialogueLineCN);
+      if (fixes.dialogueDeliveryCN) setDialogueDeliveryCN(fixes.dialogueDeliveryCN);
+
+      setFixApplied(true);
+      setValidation(null);
+      setTimeout(() => setFixApplied(false), 3000);
+    } catch (err) {
+      setError(`修复网络异常: ${(err as Error).message}`);
+    } finally {
+      setIsAutoFixing(false);
+    }
+  };
+
+  /** 单条修复：仅针对一个具体问题调用 LLM 修复 */
+  const handleFixSingleIssue = async (
+    issue: { severity: string; description: string; suggestion: string },
+    fieldName: string
+  ) => {
+    setError("");
+
+    try {
+      const res = await fetch("/api/autofix", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          originalInput: inputText,
+          scene, sceneCN,
+          camera, cameraCN,
+          artStyle, artStyleCN,
+          dialogueType, dialogueCharacter, dialogueLine, dialogueDelivery,
+          dialogueCharacterCN, dialogueLineCN, dialogueDeliveryCN,
+          issues: [{ ...issue, field: fieldName }],
+          apiKey: apiKey.trim() || undefined,
+        }),
+      });
+
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        setError(data.error || `单条修复失败 (HTTP ${res.status})`);
+        return;
+      }
+
+      const { fixes } = await res.json();
+
+      // 更新对应字段
+      if (fixes.scene) setScene(fixes.scene);
+      if (fixes.sceneCN) setSceneCN(fixes.sceneCN);
+      if (fixes.camera) setCamera(fixes.camera);
+      if (fixes.cameraCN) setCameraCN(fixes.cameraCN);
+      if (fixes.artStyle) setArtStyle(fixes.artStyle);
+      if (fixes.artStyleCN) setArtStyleCN(fixes.artStyleCN);
+      if (fixes.dialogueType) setDialogueType(fixes.dialogueType);
+      if (fixes.dialogueCharacter) setDialogueCharacter(fixes.dialogueCharacter);
+      if (fixes.dialogueLine) setDialogueLine(fixes.dialogueLine);
+      if (fixes.dialogueDelivery) setDialogueDelivery(fixes.dialogueDelivery);
+      if (fixes.dialogueCharacterCN) setDialogueCharacterCN(fixes.dialogueCharacterCN);
+      if (fixes.dialogueLineCN) setDialogueLineCN(fixes.dialogueLineCN);
+      if (fixes.dialogueDeliveryCN) setDialogueDeliveryCN(fixes.dialogueDeliveryCN);
+
+      // 从校验列表中移除已修复的问题
+      if (validation?.issues) {
+        const remaining = validation.issues.filter(
+          (i) => !(i.field === fieldName && i.description === issue.description)
+        );
+        if (remaining.length === 0) {
+          setValidation(null);
+        } else {
+          setValidation({ ...validation, issues: remaining });
+        }
+      }
+    } catch (err) {
+      setError(`单条修复异常: ${(err as Error).message}`);
     }
   };
 
@@ -553,83 +889,244 @@ export default function Home() {
           </p>
         </section>
 
-        {/* ====== 中间 - 参数微调区 ====== */}
+        {/* ====== 中间 - 参数微调区（中文审阅 + 英文参考）====== */}
         <section className="flex flex-col flex-1 p-4 gap-3 min-w-0 border-x border-zinc-200 dark:border-zinc-700">
           <h2 className="text-sm font-semibold text-zinc-500 uppercase tracking-wide">
             参数微调区
           </h2>
+          {/* 同步翻译按钮 */}
+          {hasContent && (
+            <button
+              onClick={handleTranslate}
+              disabled={isTranslating}
+              className="flex items-center justify-center gap-1.5 py-2 rounded-lg bg-green-600 text-white text-xs font-medium hover:bg-green-700 active:scale-[0.98] transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:active:scale-100"
+            >
+              {isTranslating ? (
+                <>
+                  <svg className="animate-spin h-3.5 w-3.5" viewBox="0 0 24 24">
+                    <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" fill="none" />
+                    <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" />
+                  </svg>
+                  翻译中...
+                </>
+              ) : (
+                "🔄 同步翻译：中文修改 → 更新 JSON"
+              )}
+            </button>
+          )}
+          {/* 一键修复按钮 */}
+          {hasContent && validation?.issues && validation.issues.length > 0 && (
+            <button
+              onClick={handleAutoFix}
+              disabled={isAutoFixing}
+              className="flex items-center justify-center gap-1.5 py-2 rounded-lg bg-amber-600 text-white text-xs font-medium hover:bg-amber-700 active:scale-[0.98] transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:active:scale-100"
+            >
+              {isAutoFixing ? (
+                <>
+                  <svg className="animate-spin h-3.5 w-3.5" viewBox="0 0 24 24">
+                    <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" fill="none" />
+                    <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" />
+                  </svg>
+                  修复中...
+                </>
+              ) : fixApplied ? (
+                "✅ 修复已应用"
+              ) : (
+                "🔧 一键修复所有问题"
+              )}
+            </button>
+          )}
           <div className="flex flex-col gap-3 flex-1 overflow-y-auto pr-1">
-            <label className="flex flex-col gap-1">
+
+            {/* 场景描述 */}
+            <label className={`flex flex-col gap-1 ${getFieldIssues(validation, "main_prompt").length > 0 ? (getFieldIssues(validation, "main_prompt").some(i => i.severity === "MAJOR") ? "border-l-2 border-l-red-400 pl-2.5" : "border-l-2 border-l-amber-400 pl-2.5") : ""}`}>
               <div className="flex items-center gap-1.5">
                 <span className="text-xs font-medium text-zinc-600 dark:text-zinc-400">场景描述</span>
                 {validation && <CheckBadge rating={validation.main_prompt_check} />}
+              {getFieldIssueSummary(validation, "main_prompt") && (() => {
+                const s = getFieldIssueSummary(validation, "main_prompt")!;
+                return (
+                  <span className={`inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-medium ${s.color === "red" ? "bg-red-100 dark:bg-red-900/30 text-red-700 dark:text-red-400" : "bg-amber-100 dark:bg-amber-900/30 text-amber-700 dark:text-amber-400"}`}>
+                    {s.label}
+                  </span>
+                );
+              })()}
               </div>
               <textarea
                 className="w-full h-20 resize-none rounded-lg border border-zinc-300 dark:border-zinc-600 bg-white dark:bg-zinc-800 p-3 text-sm text-zinc-800 dark:text-zinc-200 placeholder-zinc-400 focus:outline-none focus:ring-2 focus:ring-blue-500 transition-shadow"
-                placeholder="AI 生成后自动填入，也可手动编辑..."
-                value={scene}
-                onChange={(e) => setScene(e.target.value)}
+                placeholder="AI 生成后自动填入中文，可手动编辑..."
+                value={sceneCN}
+                onChange={(e) => setSceneCN(e.target.value)}
               />
+              {/* 该字段的校验问题 */}
+              <FieldIssues issues={getFieldIssues(validation, "main_prompt")} fieldName="main_prompt" onFixIssue={handleFixSingleIssue} />
+              {scene && (
+                <div className="flex flex-col gap-0.5">
+                  <span className="text-[10px] text-zinc-400">英文（直接编辑可影响 JSON 输出）</span>
+                  <textarea
+                    className="w-full h-16 resize-none rounded border border-zinc-300 dark:border-zinc-600 bg-zinc-50 dark:bg-zinc-800/50 p-2 text-[11px] text-zinc-600 dark:text-zinc-400 placeholder-zinc-400 focus:outline-none focus:ring-1 focus:ring-blue-500"
+                    value={scene}
+                    onChange={(e) => setScene(e.target.value)}
+                  />
+                </div>
+              )}
             </label>
-            <label className="flex flex-col gap-1">
+
+            {/* 镜头与运动 */}
+            <label className={`flex flex-col gap-1 ${getFieldIssues(validation, "motion_guidance").length > 0 ? (getFieldIssues(validation, "motion_guidance").some(i => i.severity === "MAJOR") ? "border-l-2 border-l-red-400 pl-2.5" : "border-l-2 border-l-amber-400 pl-2.5") : ""}`}>
               <div className="flex items-center gap-1.5">
                 <span className="text-xs font-medium text-zinc-600 dark:text-zinc-400">镜头与运动</span>
                 {validation && <CheckBadge rating={validation.motion_guidance_check} />}
+              {getFieldIssueSummary(validation, "motion_guidance") && (() => {
+                const s = getFieldIssueSummary(validation, "motion_guidance")!;
+                return (
+                  <span className={`inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-medium ${s.color === "red" ? "bg-red-100 dark:bg-red-900/30 text-red-700 dark:text-red-400" : "bg-amber-100 dark:bg-amber-900/30 text-amber-700 dark:text-amber-400"}`}>
+                    {s.label}
+                  </span>
+                );
+              })()}
               </div>
               <textarea
                 className="w-full h-20 resize-none rounded-lg border border-zinc-300 dark:border-zinc-600 bg-white dark:bg-zinc-800 p-3 text-sm text-zinc-800 dark:text-zinc-200 placeholder-zinc-400 focus:outline-none focus:ring-2 focus:ring-blue-500 transition-shadow"
-                placeholder="AI 生成后自动填入，也可手动编辑..."
-                value={camera}
-                onChange={(e) => setCamera(e.target.value)}
+                placeholder="AI 生成后自动填入中文，可手动编辑..."
+                value={cameraCN}
+                onChange={(e) => setCameraCN(e.target.value)}
               />
+              {/* 该字段的校验问题 */}
+              <FieldIssues issues={getFieldIssues(validation, "motion_guidance")} fieldName="motion_guidance" onFixIssue={handleFixSingleIssue} />
+              {camera && (
+                <div className="flex flex-col gap-0.5">
+                  <span className="text-[10px] text-zinc-400">英文（直接编辑可影响 JSON 输出）</span>
+                  <textarea
+                    className="w-full h-16 resize-none rounded border border-zinc-300 dark:border-zinc-600 bg-zinc-50 dark:bg-zinc-800/50 p-2 text-[11px] text-zinc-600 dark:text-zinc-400 placeholder-zinc-400 focus:outline-none focus:ring-1 focus:ring-blue-500"
+                    value={camera}
+                    onChange={(e) => setCamera(e.target.value)}
+                  />
+                </div>
+              )}
             </label>
-            <label className="flex flex-col gap-1">
+
+            {/* 美术风格 */}
+            <label className={`flex flex-col gap-1 ${getFieldIssues(validation, "style_token").length > 0 ? (getFieldIssues(validation, "style_token").some(i => i.severity === "MAJOR") ? "border-l-2 border-l-red-400 pl-2.5" : "border-l-2 border-l-amber-400 pl-2.5") : ""}`}>
               <div className="flex items-center gap-1.5">
                 <span className="text-xs font-medium text-zinc-600 dark:text-zinc-400">美术风格</span>
                 {validation && <CheckBadge rating={validation.style_token_check} />}
+              {getFieldIssueSummary(validation, "style_token") && (() => {
+                const s = getFieldIssueSummary(validation, "style_token")!;
+                return (
+                  <span className={`inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-medium ${s.color === "red" ? "bg-red-100 dark:bg-red-900/30 text-red-700 dark:text-red-400" : "bg-amber-100 dark:bg-amber-900/30 text-amber-700 dark:text-amber-400"}`}>
+                    {s.label}
+                  </span>
+                );
+              })()}
               </div>
               <input
                 type="text"
                 className="w-full rounded-lg border border-zinc-300 dark:border-zinc-600 bg-white dark:bg-zinc-800 p-3 text-sm text-zinc-800 dark:text-zinc-200 placeholder-zinc-400 focus:outline-none focus:ring-2 focus:ring-blue-500 transition-shadow"
-                placeholder="AI 生成后自动填入，也可手动编辑..."
-                value={artStyle}
-                onChange={(e) => setArtStyle(e.target.value)}
+                placeholder="AI 生成后自动填入中文，可手动编辑..."
+                value={artStyleCN}
+                onChange={(e) => setArtStyleCN(e.target.value)}
               />
+              {/* 该字段的校验问题 */}
+              <FieldIssues issues={getFieldIssues(validation, "style_token")} fieldName="style_token" onFixIssue={handleFixSingleIssue} />
+              {artStyle && (
+                <div className="flex flex-col gap-0.5">
+                  <span className="text-[10px] text-zinc-400">英文（直接编辑可影响 JSON 输出）</span>
+                  <input
+                    type="text"
+                    className="w-full rounded border border-zinc-300 dark:border-zinc-600 bg-zinc-50 dark:bg-zinc-800/50 p-2 text-[11px] text-zinc-600 dark:text-zinc-400 placeholder-zinc-400 focus:outline-none focus:ring-1 focus:ring-blue-500"
+                    value={artStyle}
+                    onChange={(e) => setArtStyle(e.target.value)}
+                  />
+                </div>
+              )}
             </label>
 
-            <fieldset className="flex flex-col gap-2 rounded-lg border border-zinc-200 dark:border-zinc-700 p-3">
+            {/* 角色台词 */}
+            <fieldset className={`flex flex-col gap-2 rounded-lg border border-zinc-200 dark:border-zinc-700 p-3 ${getFieldIssues(validation, "dialogue").length > 0 ? (getFieldIssues(validation, "dialogue").some(i => i.severity === "MAJOR") ? "border-l-2 border-l-red-400" : "border-l-2 border-l-amber-400") : ""}`}>
               <legend className="flex items-center gap-1.5 text-xs font-semibold text-zinc-500 dark:text-zinc-400 px-1">
                 角色台词
                 {validation && <CheckBadge rating={validation.dialogue_check} />}
+                {dialogueType === "internal" && (
+                  <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-medium bg-purple-100 dark:bg-purple-900/30 text-purple-700 dark:text-purple-400">🎙 旁白</span>
+                )}
+                {dialogueType === "spoken" && (
+                  <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-medium bg-blue-100 dark:bg-blue-900/30 text-blue-700 dark:text-blue-400">💬 对话</span>
+                )}
+              {getFieldIssueSummary(validation, "dialogue") && (() => {
+                const s = getFieldIssueSummary(validation, "dialogue")!;
+                return (
+                  <span className={`inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-medium ${s.color === "red" ? "bg-red-100 dark:bg-red-900/30 text-red-700 dark:text-red-400" : "bg-amber-100 dark:bg-amber-900/30 text-amber-700 dark:text-amber-400"}`}>
+                    {s.label}
+                  </span>
+                );
+              })()}
               </legend>
+
+              {/* 台词字段的校验问题 */}
+              <FieldIssues issues={getFieldIssues(validation, "dialogue")} fieldName="dialogue" onFixIssue={handleFixSingleIssue} />
               <label className="flex flex-col gap-0.5">
                 <span className="text-[11px] text-zinc-500 dark:text-zinc-500">角色名</span>
                 <input
                   type="text"
                   className="w-full rounded-md border border-zinc-300 dark:border-zinc-600 bg-white dark:bg-zinc-800 px-2.5 py-1.5 text-sm text-zinc-800 dark:text-zinc-200 placeholder-zinc-400 focus:outline-none focus:ring-2 focus:ring-blue-500 transition-shadow"
                   placeholder="如：主角、旁白..."
-                  value={dialogueCharacter}
-                  onChange={(e) => setDialogueCharacter(e.target.value)}
+                  value={dialogueCharacterCN}
+                  onChange={(e) => setDialogueCharacterCN(e.target.value)}
                 />
+                {dialogueCharacter && dialogueCharacter !== "null" && (
+                  <div className="flex flex-col gap-0.5">
+                    <span className="text-[10px] text-zinc-400">英文</span>
+                    <input
+                      type="text"
+                      className="w-full rounded border border-zinc-300 dark:border-zinc-600 bg-zinc-50 dark:bg-zinc-800/50 px-2 py-1 text-[11px] text-zinc-600 dark:text-zinc-400 focus:outline-none focus:ring-1 focus:ring-blue-500"
+                      value={dialogueCharacter}
+                      onChange={(e) => setDialogueCharacter(e.target.value)}
+                    />
+                  </div>
+                )}
               </label>
+
               <label className="flex flex-col gap-0.5">
                 <span className="text-[11px] text-zinc-500 dark:text-zinc-500">台词内容</span>
                 <textarea
                   className="w-full h-16 resize-none rounded-md border border-zinc-300 dark:border-zinc-600 bg-white dark:bg-zinc-800 px-2.5 py-1.5 text-sm text-zinc-800 dark:text-zinc-200 placeholder-zinc-400 focus:outline-none focus:ring-2 focus:ring-blue-500 transition-shadow"
                   placeholder="输入角色台词..."
-                  value={dialogueLine}
-                  onChange={(e) => setDialogueLine(e.target.value)}
+                  value={dialogueLineCN}
+                  onChange={(e) => setDialogueLineCN(e.target.value)}
                 />
+                {dialogueLine && dialogueLine !== "null" && (
+                  <div className="flex flex-col gap-0.5">
+                    <span className="text-[10px] text-zinc-400">英文</span>
+                    <textarea
+                      className="w-full h-12 resize-none rounded border border-zinc-300 dark:border-zinc-600 bg-zinc-50 dark:bg-zinc-800/50 px-2 py-1 text-[11px] text-zinc-600 dark:text-zinc-400 focus:outline-none focus:ring-1 focus:ring-blue-500"
+                      value={dialogueLine}
+                      onChange={(e) => setDialogueLine(e.target.value)}
+                    />
+                  </div>
+                )}
               </label>
+
               <label className="flex flex-col gap-0.5">
                 <span className="text-[11px] text-zinc-500 dark:text-zinc-500">说话情绪</span>
                 <input
                   type="text"
                   className="w-full rounded-md border border-zinc-300 dark:border-zinc-600 bg-white dark:bg-zinc-800 px-2.5 py-1.5 text-sm text-zinc-800 dark:text-zinc-200 placeholder-zinc-400 focus:outline-none focus:ring-2 focus:ring-blue-500 transition-shadow"
                   placeholder="如：悲伤、愤怒、平静..."
-                  value={dialogueDelivery}
-                  onChange={(e) => setDialogueDelivery(e.target.value)}
+                  value={dialogueDeliveryCN}
+                  onChange={(e) => setDialogueDeliveryCN(e.target.value)}
                 />
+                {dialogueDelivery && dialogueDelivery !== "null" && (
+                  <div className="flex flex-col gap-0.5">
+                    <span className="text-[10px] text-zinc-400">英文</span>
+                    <input
+                      type="text"
+                      className="w-full rounded border border-zinc-300 dark:border-zinc-600 bg-zinc-50 dark:bg-zinc-800/50 px-2 py-1 text-[11px] text-zinc-600 dark:text-zinc-400 focus:outline-none focus:ring-1 focus:ring-blue-500"
+                      value={dialogueDelivery}
+                      onChange={(e) => setDialogueDelivery(e.target.value)}
+                    />
+                  </div>
+                )}
               </label>
             </fieldset>
           </div>
@@ -642,17 +1139,14 @@ export default function Home() {
               代码展示区
             </h2>
             <div className="flex items-center gap-2">
-              {/* 校验总览 */}
               {validation && (
                 <CheckBadge rating={validation.overall_rating} />
               )}
-              {/* 耗时 */}
               {timing && (
                 <span className="text-[10px] text-zinc-400">
                   总耗时 {timing.totalDuration}ms
                 </span>
               )}
-              {/* 日志开关 */}
               {logs.length > 0 && (
                 <button
                   onClick={() => setShowLogs(!showLogs)}
@@ -673,13 +1167,43 @@ export default function Home() {
 
           {/* 校验问题 */}
           {validation && validation.issues && validation.issues.length > 0 && (
-            <div className="rounded-lg border border-amber-200 dark:border-amber-800 bg-amber-50 dark:bg-amber-900/20 p-2.5">
-              <p className="text-[11px] font-semibold text-amber-700 dark:text-amber-400 mb-1">校验发现的问题：</p>
-              <ul className="list-disc list-inside">
-                {validation.issues.map((issue, i) => (
-                  <li key={i} className="text-[10px] text-amber-600 dark:text-amber-500">{issue}</li>
-                ))}
-              </ul>
+            <div className="shrink-0">
+              {/* 折叠摘要栏 */}
+              <button
+                onClick={() => setShowValidation(!showValidation)}
+                className="w-full flex items-center justify-between rounded-lg border border-amber-200 dark:border-amber-800 bg-amber-50 dark:bg-amber-900/20 px-2.5 py-1.5 hover:bg-amber-100 dark:hover:bg-amber-900/30 transition-colors"
+              >
+                <span className="text-[11px] font-medium text-amber-700 dark:text-amber-400">
+                  校验发现 {validation.issues.length} 个问题
+                </span>
+                <span className="text-[10px] text-amber-500">{showValidation ? "▲ 收起" : "▼ 展开"}</span>
+              </button>
+              {/* 展开的问题列表 */}
+              {showValidation && (
+                <div className="max-h-28 overflow-auto mt-1.5 rounded-lg border border-amber-200 dark:border-amber-800 bg-amber-50 dark:bg-amber-900/20 p-1.5">
+                  <div className="flex flex-col gap-1.5">
+                    {validation.issues.map((issue, i) => {
+                      const fieldLabels: Record<string, string> = {
+                        main_prompt: "场景",
+                        motion_guidance: "镜头",
+                        style_token: "风格",
+                        dialogue: "台词",
+                      };
+                      return (
+                        <div key={i} className="rounded border border-amber-200 dark:border-amber-800 bg-white dark:bg-zinc-800/50 px-1.5 py-1">
+                          <div className="flex items-center gap-1.5">
+                            <span className={`text-[10px] font-medium px-1 py-0.5 rounded ${issue.severity === "MAJOR" ? "bg-red-100 dark:bg-red-900/30 text-red-700 dark:text-red-400" : "bg-amber-100 dark:bg-amber-900/30 text-amber-700 dark:text-amber-400"}`}>
+                              {issue.severity === "MAJOR" ? "大问题" : "小问题"}
+                            </span>
+                            <span className="text-[10px] text-zinc-400">{fieldLabels[issue.field] || issue.field}</span>
+                          </div>
+                          <p className="text-[10px] text-amber-700 dark:text-amber-400">{issue.description} <span className="text-green-700 dark:text-green-400">→ {issue.suggestion}</span></p>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
             </div>
           )}
 

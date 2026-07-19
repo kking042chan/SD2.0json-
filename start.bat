@@ -108,6 +108,9 @@ echo.
 
 start "" http://localhost:1994
 
+:: 内存上限：限制 Node.js 堆内存 4GB，防止 Turbopack 内存泄漏导致系统卡死
+set NODE_OPTIONS=--max-old-space-size=4096
+
 npm run dev -- -p 1994
 
 echo.

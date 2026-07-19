@@ -17,8 +17,7 @@ echo ""
 # 清理上次构建缓存，防止 Turbopack 缓存污染导致无限编译
 if [ -d ".next" ]; then
   echo "[清理] 清除 .next 构建缓存..."
-  find .next -type f -delete 2>/dev/null
-  find .next -type d -empty -delete 2>/dev/null
+  rm -rf .next
   echo "[清理] 缓存已清除"
 fi
 echo ""
@@ -101,6 +100,9 @@ echo "[5/5] 启动本地服务器..."
 # 自动打开浏览器
 sleep 1
 open "http://localhost:1994" 2>/dev/null || true
+
+# 内存上限：限制 Node.js 堆内存 4GB，防止 Turbopack 内存泄漏导致系统卡死
+export NODE_OPTIONS="--max-old-space-size=4096"
 
 # 启动 Next.js（注意：前台运行，关闭终端窗口即停止）
 exec npm run dev -- -p 1994
