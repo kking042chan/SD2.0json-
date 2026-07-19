@@ -505,6 +505,8 @@ export default function Home() {
       if (data.dialogueCharacter) setDialogueCharacter(normalizeNull(data.dialogueCharacter));
       if (data.dialogueLine) setDialogueLine(normalizeNull(data.dialogueLine));
       if (data.dialogueDelivery) setDialogueDelivery(normalizeNull(data.dialogueDelivery));
+      if (data.dialogueType) setDialogueType(data.dialogueType);
+      if (data.assetMapping) setAssetMapping(data.assetMapping);
 
       // 回填中文表单
       if (data.mainPromptCN) setSceneCN(data.mainPromptCN);
