@@ -73,8 +73,8 @@ function buildSeedanceJSON(
   const cleanLine = normalizeNull(dialogueLine);
   const cleanDelivery = normalizeNull(dialogueDelivery);
 
-  // 只有 spoken（实际说话）才触发唇形同步，internal（内心独白）不放入 dialogue
-  const hasDialogue = dialogueType === "spoken" && (!!cleanCharacter || !!cleanLine || !!cleanDelivery);
+  // spoken=唇形同步, internal=旁白不触发唇形, 但都写入JSON供参考
+  const hasContent = !!cleanCharacter || !!cleanLine || !!cleanDelivery;
 
   return {
     pipeline: "seedance2.0",
@@ -96,13 +96,15 @@ function buildSeedanceJSON(
         ? `One continuous unbroken take. ${motionGuidance}.`
         : "One continuous unbroken take.",
       style_token: styleToken,
-      dialogue: hasDialogue
+      dialogue: hasContent
         ? [
             {
               character: cleanCharacter || "Character",
               line: cleanLine || "",
               delivery: cleanDelivery || "",
-              note: "This dialogue is for contextual emotion and lip movement reference only. NO on-screen text, subtitles, or captions.",
+              note: dialogueType === "spoken"
+                ? "Lip-sync dialogue: for contextual emotion and lip movement reference. NO on-screen text, subtitles, or captions."
+                : "VOICEOVER / INTERNAL MONOLOGUE — NO lip movement. Contextual emotion reference only. NO on-screen text.",
             },
           ]
         : [],
