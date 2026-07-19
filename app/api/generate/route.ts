@@ -180,6 +180,22 @@ export async function POST(request: NextRequest) {
     }
 
     const userPrompt = prompt.trim();
+
+    // 清洗提示词：移除 LLM 无法理解的图片/音频引用标记
+    const cleanPrompt = userPrompt
+      .replace(/【参考】[\s\S]*?(?=\n\n|\n\[|$)/g, "")  // 移除整个【参考】段
+      .replace(/\[禁字幕\]/g, "")
+      .replace(/\[禁\s*BGM\]/g, "")
+      .replace(/@图片\s*\d+/g, "")        // @图片 1
+      .replace(/图片\d+/g, "")             // 图片2
+      .replace(/参考图片\d+/g, "")          // 参考图片2
+      .replace(/参考音频\d+/g, "")          // 参考音频1
+      .replace(/旁白声音参考[^\n]*/g, "")    // 旁白声音参考...
+      .replace(/\s{2,}/g, " ")              // 压缩多余空格
+      .replace(/ ，/g, "，")                 // 修复标点前多余空格
+      .replace(/ 。/g, "。")
+      .replace(/\n{3,}/g, "\n\n")         // 压缩多余空行
+      .trim();
     addLog(`收到请求，输入长度: ${userPrompt.length} 字`);
 
     const apiKey = clientApiKey || process.env.LLM_API_KEY;
@@ -199,16 +215,16 @@ export async function POST(request: NextRequest) {
     addLog("启动 4 路并行生成（双语）...");
 
     const [sceneRes, cameraRes, styleRes, dialogueRes] = await Promise.all([
-      callLLM(apiKey, baseUrl, model, SCENE_PROMPT, userPrompt, 4096).then(
+      callLLM(apiKey, baseUrl, model, SCENE_PROMPT, cleanPrompt, 4096).then(
         (r) => ({ ...r, label: "场景描述" })
       ),
-      callLLM(apiKey, baseUrl, model, CAMERA_PROMPT, userPrompt, 4096).then(
+      callLLM(apiKey, baseUrl, model, CAMERA_PROMPT, cleanPrompt, 4096).then(
         (r) => ({ ...r, label: "镜头运动" })
       ),
-      callLLM(apiKey, baseUrl, model, STYLE_PROMPT, userPrompt, 1024).then(
+      callLLM(apiKey, baseUrl, model, STYLE_PROMPT, cleanPrompt, 1024).then(
         (r) => ({ ...r, label: "美术风格" })
       ),
-      callLLM(apiKey, baseUrl, model, DIALOGUE_PROMPT, userPrompt, 2048).then(
+      callLLM(apiKey, baseUrl, model, DIALOGUE_PROMPT, cleanPrompt, 2048).then(
         (r) => ({ ...r, label: "角色台词" })
       ),
     ]);
@@ -304,7 +320,7 @@ export async function POST(request: NextRequest) {
     let valText = "";
     try {
       const combinedOutput = `
-User Input: ${userPrompt}
+User Input: ${cleanPrompt}
 
 Generated Output:
 - main_prompt: ${mainPrompt}
