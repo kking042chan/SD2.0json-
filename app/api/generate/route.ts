@@ -49,15 +49,16 @@ OUTPUT ONLY:
 const DIALOGUE_PROMPT = `You are a dialogue extraction specialist. Output ONLY valid XML inside <partial> tags. No thinking, no markdown.
 
 RULES:
-1. CRITICAL: Distinguish between two types of speech:
-   - "spoken": Character actually speaking out loud, lips moving. Markers: 说、喊、问、答、叫、道、对...说
-   - "internal": Inner monologue / voiceover / narration. Character is THINKING, not speaking. Lips do NOT move. Markers: 心想、内心、独白、旁白、默念、暗暗、思忖、OS、画外音、VO
-2. Extract any spoken lines or internal monologue from the input. Check ALL quote types: ""「」''""【】.
-3. Identify the speaker's name if mentioned near the speech.
-4. Translate the spoken line into natural English.
-5. Describe the emotional delivery (under 15 words).
-6. If there is genuinely NO speech of any kind, output "null" for all text fields and "none" for dialogue_type.
-7. Provide Chinese translations for character name, line, and delivery.
+1. CRITICAL: Determine the dialogue_type FIRST:
+   - "spoken": Character SPEAKING OUT LOUD (lips moving). Markers: 说、喊、问、答、叫、道
+   - "internal": Voiceover / inner monologue / narration. Character is THINKING, NOT speaking aloud. No lip movement. Markers: 心想、内心、独白、旁白、默念、暗暗、思忖、OS、画外音、VO
+   - "none": No dialogue or narration of any kind in the input.
+2. IMPORTANT: BOTH "spoken" AND "internal" types MUST have their character/line/delivery fields filled with the actual content. Only use "null" for text fields when dialogue_type is "none".
+3. Extract ALL dialogue-like content from the input. Check ALL quote types: ""「」''""【】, as well as unquoted narration marked by 旁白/内心独白/OS/VO.
+4. Identify the speaker/narrator name. For voiceover, use the character name or "旁白".
+5. Keep the line in its original language if already in English; otherwise translate to natural English.
+6. Describe the emotional delivery in under 15 words.
+7. Provide Chinese translations for character name, line, and delivery. For lines already in Chinese, keep them as-is in the CN field.
 
 OUTPUT ONLY:
 <partial>
@@ -80,6 +81,7 @@ RULES:
 5. Rate each field as: OK / MINOR / MAJOR
 6. For each issue, assign the correct field: "main_prompt", "motion_guidance", "style_token", or "dialogue".
 7. For each issue, provide a concrete, actionable suggestion for how to fix it (in Chinese).
+8. CRITICAL: Do NOT use double quotes inside description or suggestion strings. Use Chinese quotes 「」 or single quotes instead. For example, write「4K高清」not "4K高清".
 
 Output ONLY valid JSON (no markdown, no explanation):
 {
@@ -249,18 +251,7 @@ export async function POST(request: NextRequest) {
     // ====== 确定性规则检查（每次结果一致，不依赖 LLM）======
     const deterministicIssues: { field: string; severity: string; description: string; suggestion: string }[] = [];
 
-    // 检查1：代词检测（场景和镜头中不应出现 he/she/they 等代词）
-    const pronounRegex = /\b(he|she|they|him|her|them|his|hers|their|it)\b/gi;
-    const pronounMatches = (mainPrompt + " " + motionGuidance).match(pronounRegex);
-    if (pronounMatches && pronounMatches.length > 0) {
-      const uniquePronouns = [...new Set(pronounMatches.map((p) => p.toLowerCase()))];
-      deterministicIssues.push({
-        field: "main_prompt",
-        severity: "MINOR",
-        description: `检测到代词: ${uniquePronouns.join(", ")}。SEEDANCE 要求使用角色全名，禁用代词。`,
-        suggestion: `将 ${uniquePronouns.join("/")} 替换为具体角色名称`,
-      });
-    }
+    // 检查1：代词检测已移除 — LLM 校验会覆盖此检查，且英文场景中代词是正常语法
 
     // 检查2：空字段检测
     if (!mainPrompt || mainPrompt.length < 20) {
@@ -290,20 +281,7 @@ export async function POST(request: NextRequest) {
       });
     }
 
-    // 检查4：中文名提取 → 检查英文字段是否保留了中文名
-    const cnNameRegex = /[\u4e00-\u9fff]{2,4}(?:[·•][\u4e00-\u9fff]{1,4})?/g;
-    const cnNamesInInput = userPrompt.match(cnNameRegex) || [];
-    const uniqueCNNames = [...new Set(cnNamesInInput)];
-    for (const name of uniqueCNNames) {
-      if (!mainPrompt.includes(name) && !motionGuidance.includes(name)) {
-        deterministicIssues.push({
-          field: "main_prompt",
-          severity: "MINOR",
-          description: `输入中的角色名"${name}"未在输出中出现。`,
-          suggestion: `如"${name}"是角色名，请在场景描述中使用全名替代代词；如不是人名可忽略`,
-        });
-      }
-    }
+    // 检查4：中文名检测已移除 — 正则无法可靠区分人名与普通词汇
 
     addLog(`确定性检查: 发现 ${deterministicIssues.length} 个问题`);
 
@@ -344,7 +322,9 @@ Generated Output:
         4096
       );
       valText = validationRes.content.trim();
-      const cleanVal = valText
+      // 修复中文引号：LLM 返回的 JSON 中可能包含如 "4K高清" 的未转义引号
+      // 将 CJK字符"非引号字符 模式中的 " 替换为「
+      let cleanVal = valText
         // 去掉 markdown 代码块包裹
         .replace(/^```(?:json)?\s*\n?/i, "")
         .replace(/\n?```\s*$/i, "")
@@ -352,6 +332,8 @@ Generated Output:
         .replace(/^[^{[]*/, "")
         .replace(/[^}\]]*$/, "")
         .trim();
+      // 修复 JSON 字符串值中未转义的中文双引号：中文"中文 → 中文「中文
+      cleanVal = cleanVal.replace(/([\u4e00-\u9fff])"([\u4e00-\u9fffa-zA-Z0-9])/g, '$1「$2');
 
       const parsed = JSON.parse(cleanVal) as {
         main_prompt_check: string;

@@ -625,13 +625,13 @@ export default function Home() {
       if (fixes.cameraCN) setCameraCN(fixes.cameraCN);
       if (fixes.artStyle) setArtStyle(fixes.artStyle);
       if (fixes.artStyleCN) setArtStyleCN(fixes.artStyleCN);
-      if (fixes.dialogueType) setDialogueType(fixes.dialogueType);
-      if (fixes.dialogueCharacter) setDialogueCharacter(fixes.dialogueCharacter);
-      if (fixes.dialogueLine) setDialogueLine(fixes.dialogueLine);
-      if (fixes.dialogueDelivery) setDialogueDelivery(fixes.dialogueDelivery);
-      if (fixes.dialogueCharacterCN) setDialogueCharacterCN(fixes.dialogueCharacterCN);
-      if (fixes.dialogueLineCN) setDialogueLineCN(fixes.dialogueLineCN);
-      if (fixes.dialogueDeliveryCN) setDialogueDeliveryCN(fixes.dialogueDeliveryCN);
+      if (fixes.dialogueType && fixes.dialogueType !== "null") setDialogueType(fixes.dialogueType);
+      if (fixes.dialogueCharacter) setDialogueCharacter(normalizeNull(fixes.dialogueCharacter));
+      if (fixes.dialogueLine) setDialogueLine(normalizeNull(fixes.dialogueLine));
+      if (fixes.dialogueDelivery) setDialogueDelivery(normalizeNull(fixes.dialogueDelivery));
+      if (fixes.dialogueCharacterCN) setDialogueCharacterCN(normalizeNull(fixes.dialogueCharacterCN));
+      if (fixes.dialogueLineCN) setDialogueLineCN(normalizeNull(fixes.dialogueLineCN));
+      if (fixes.dialogueDeliveryCN) setDialogueDeliveryCN(normalizeNull(fixes.dialogueDeliveryCN));
 
       setFixApplied(true);
       setValidation(null);
@@ -681,13 +681,13 @@ export default function Home() {
       if (fixes.cameraCN) setCameraCN(fixes.cameraCN);
       if (fixes.artStyle) setArtStyle(fixes.artStyle);
       if (fixes.artStyleCN) setArtStyleCN(fixes.artStyleCN);
-      if (fixes.dialogueType) setDialogueType(fixes.dialogueType);
-      if (fixes.dialogueCharacter) setDialogueCharacter(fixes.dialogueCharacter);
-      if (fixes.dialogueLine) setDialogueLine(fixes.dialogueLine);
-      if (fixes.dialogueDelivery) setDialogueDelivery(fixes.dialogueDelivery);
-      if (fixes.dialogueCharacterCN) setDialogueCharacterCN(fixes.dialogueCharacterCN);
-      if (fixes.dialogueLineCN) setDialogueLineCN(fixes.dialogueLineCN);
-      if (fixes.dialogueDeliveryCN) setDialogueDeliveryCN(fixes.dialogueDeliveryCN);
+      if (fixes.dialogueType && fixes.dialogueType !== "null") setDialogueType(fixes.dialogueType);
+      if (fixes.dialogueCharacter) setDialogueCharacter(normalizeNull(fixes.dialogueCharacter));
+      if (fixes.dialogueLine) setDialogueLine(normalizeNull(fixes.dialogueLine));
+      if (fixes.dialogueDelivery) setDialogueDelivery(normalizeNull(fixes.dialogueDelivery));
+      if (fixes.dialogueCharacterCN) setDialogueCharacterCN(normalizeNull(fixes.dialogueCharacterCN));
+      if (fixes.dialogueLineCN) setDialogueLineCN(normalizeNull(fixes.dialogueLineCN));
+      if (fixes.dialogueDeliveryCN) setDialogueDeliveryCN(normalizeNull(fixes.dialogueDeliveryCN));
 
       // 从校验列表中移除已修复的问题
       if (validation?.issues) {

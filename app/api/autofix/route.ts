@@ -4,7 +4,7 @@ const AUTOFIX_PROMPT = `You are a cinematography prompt fixer. You receive the o
 
 For each field with issues, rewrite it to address the specific problems. Keep the same style, tone, and format as the original. For fields without issues, return null.
 
-CRITICAL: Your response must be a single valid JSON object on ONE line. No line breaks inside strings. Escape any double quotes inside string values with backslash.
+CRITICAL: Your response must be a single valid JSON object on ONE line. No line breaks inside strings. Escape any double quotes inside string values with backslash. NEVER output the string "null" as a value — use JSON null (without quotes) instead.
 
 Output ONLY:
 {"scene":"fixed English"|null,"sceneCN":"fixed Chinese"|null,"camera":"fixed English"|null,"cameraCN":"fixed Chinese"|null,"artStyle":"fixed English"|null,"artStyleCN":"fixed Chinese"|null,"dialogueType":"spoken"|"internal"|"none"|null,"dialogueCharacter":"fixed"|null,"dialogueLine":"fixed"|null,"dialogueDelivery":"fixed"|null,"dialogueCharacterCN":"fixed"|null,"dialogueLineCN":"fixed"|null,"dialogueDeliveryCN":"fixed"|null}`;
@@ -17,11 +17,22 @@ function safeJsonParse(raw: string): Record<string, string | null> {
     .replace(/[^}\]]*$/, "")
     .trim();
 
-  // Try 1: direct parse
-  try { return JSON.parse(clean); } catch { /* continue */ }
+  // 辅助：递归清理对象中 string "null" / "" → JS null
+  const normalizeNulls = (obj: Record<string, unknown>): Record<string, string | null> => {
+    const out: Record<string, string | null> = {};
+    for (const [k, v] of Object.entries(obj)) {
+      if (v === "null" || v === "" || v === null || v === undefined) out[k] = null;
+      else if (typeof v === "string") out[k] = v;
+      else out[k] = null;
+    }
+    return out;
+  };
 
-  // Try 2: fix trailing commas
-  try { return JSON.parse(clean.replace(/,(\s*[}\]])/g, "$1")); } catch { /* continue */ }
+  // Try 1: direct parse + normalize
+  try { return normalizeNulls(JSON.parse(clean) as Record<string, unknown>); } catch { /* continue */ }
+
+  // Try 2: fix trailing commas + normalize
+  try { return normalizeNulls(JSON.parse(clean.replace(/,(\s*[}\]])/g, "$1")) as Record<string, unknown>); } catch { /* continue */ }
 
   // Try 3: regex extraction per field
   const fields = [
@@ -34,11 +45,10 @@ function safeJsonParse(raw: string): Record<string, string | null> {
   const result: Record<string, string | null> = {};
 
   for (const field of fields) {
-    // Match "field": "value" (greedy, handles escaped quotes)
     const re = new RegExp('"' + field + '"\\s*:\\s*"((?:[^"\\\\]|\\\\.)*)"', "s");
     const m = clean.match(re);
     if (m) {
-      result[field] = m[1] === "null" ? null : m[1];
+      result[field] = (m[1] === "null" || m[1] === "") ? null : m[1];
     } else if (new RegExp('"' + field + '"\\s*:\\s*null', "i").test(clean)) {
       result[field] = null;
     }
